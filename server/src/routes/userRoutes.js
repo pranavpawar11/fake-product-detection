@@ -9,20 +9,22 @@ const {
 const {
   scanProduct,
   verifySerial,
+  verifyQR,
   getScanHistory,
   reportFakeProduct,
   getMyReports
 } = require('../controllers/userController');
 
-// All routes are protected and user-only
+// Public routes - no authentication required for verification
+router.post('/verify-serial', verifySerial);
+router.post('/verify-qr', verifyQR);
+
+// Protected routes - require authentication
 router.use(protect);
 router.use(authorize('user'));
 
 // Scan product
 router.post('/scan-product', uploadScanImage, handleMulterError, scanProduct);
-
-// Verify serial number
-router.post('/verify-serial', verifySerial);
 
 // Get scan history
 router.get('/scan-history', getScanHistory);

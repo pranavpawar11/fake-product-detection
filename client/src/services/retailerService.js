@@ -4,7 +4,6 @@ const retailerService = {
   // Add new product
   addProduct: async (productData) => {
     try {
-      // Create FormData for file uploads
       const formData = createFormDataRequest(productData);
       
       const response = await api.post('/retailer/products', formData, {
@@ -51,6 +50,42 @@ const retailerService = {
         },
       });
       
+      return response;
+    } catch (error) {
+      throw error;
+    }
+  },
+
+  // Toggle QR code status
+  toggleQRStatus: async (productId) => {
+    try {
+      const response = await api.put(`/retailer/products/${productId}/toggle-qr`);
+      return response;
+    } catch (error) {
+      throw error;
+    }
+  },
+
+  // Download QR code for single product
+  downloadQRCode: async (productId) => {
+    try {
+      const response = await api.get(`/retailer/products/${productId}/qr-code`, {
+        responseType: 'blob'
+      });
+      return response;
+    } catch (error) {
+      throw error;
+    }
+  },
+
+  // Bulk download QR codes
+  bulkDownloadQRCodes: async (productIds) => {
+    try {
+      const response = await api.post('/retailer/products/bulk-qr-download', {
+        productIds
+      }, {
+        responseType: 'blob'
+      });
       return response;
     } catch (error) {
       throw error;

@@ -29,7 +29,7 @@ const UserDashboard = () => {
   const menuItems = [
     { id: 'scan', label: 'Scan Product', icon: Scan },
     { id: 'history', label: 'History', icon: History },
-    { id: 'verify', label: 'Verify Serial', icon: Shield },
+    { id: 'verify', label: 'Verify Product', icon: Shield },
     { id: 'report', label: 'Report Fake', icon: AlertCircle },
     { id: 'my-reports', label: 'My Reports', icon: FileText },
   ];

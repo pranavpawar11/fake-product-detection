@@ -55,7 +55,7 @@ const productSchema = new mongoose.Schema({
       default: Date.now
     }
   }],
-  // Serial numbers / QR codes
+  // Serial numbers / QR codes / Barcodes
   serialNumbers: [{
     code: {
       type: String,
@@ -76,6 +76,21 @@ const productSchema = new mongoose.Schema({
       default: Date.now
     }
   }],
+  // QR Code Configuration
+  qrCode: {
+    isEnabled: {
+      type: Boolean,
+      default: true
+    },
+    code: {
+      type: String,
+      sparse: true
+    },
+    generatedAt: {
+      type: Date,
+      default: Date.now
+    }
+  },
   // Owner (Retailer/Brand)
   owner: {
     type: mongoose.Schema.Types.ObjectId,
@@ -115,6 +130,14 @@ productSchema.index({ 'serialNumbers.code': 1 }, {
   unique: true, 
   sparse: true,
   partialFilterExpression: { 'serialNumbers.code': { $exists: true, $ne: null } }
+});
+
+// Generate unique QR code before saving
+productSchema.pre('save', function() {
+  if (this.isNew && !this.qrCode.code) {
+    // Generate QR code using product ID
+    this.qrCode.code = `QR-${this._id}`;
+  }
 });
 
 module.exports = mongoose.model('Product', productSchema);

@@ -1,19 +1,20 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Package, Plus, Search, Eye } from 'lucide-react';
+import { Package, Plus, Search, Eye, Download, QrCode } from 'lucide-react';
 import retailerService from '../../services/retailerService';
 import LoadingSpinner from '../common/LoadingSpinner';
 import ErrorMessage from '../common/ErrorMessage';
 import ProductDetails from './ProductDetails';
+import toast from 'react-hot-toast';
 
 const ProductList = ({ onAddProduct }) => {
-  const navigate = useNavigate();
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedProduct, setSelectedProduct] = useState(null);
+  const [selectedProducts, setSelectedProducts] = useState([]);
+  const [bulkDownloading, setBulkDownloading] = useState(false);
 
   const CATEGORIES = [
     'Electronics', 'Clothing', 'Footwear', 'Cosmetics', 
@@ -37,7 +38,6 @@ const ProductList = ({ onAddProduct }) => {
       if (searchTerm) params.search = searchTerm;
 
       const response = await retailerService.getMyProducts(params);
-      console.log("Fetched products:", response);
       if (response.success) {
         setProducts(response.data.products || []);
       }
@@ -48,7 +48,88 @@ const ProductList = ({ onAddProduct }) => {
     }
   };
 
-//   const API_BASE_URL = process.env.REACT_APP_API_URL.replace('/api', '');
+  const handleSelectProduct = (productId) => {
+    setSelectedProducts(prev => {
+      if (prev.includes(productId)) {
+        return prev.filter(id => id !== productId);
+      } else {
+        return [...prev, productId];
+      }
+    });
+  };
+
+  const handleSelectAll = () => {
+    if (selectedProducts.length === products.length) {
+      setSelectedProducts([]);
+    } else {
+      setSelectedProducts(products.map(p => p._id));
+    }
+  };
+
+  const handleBulkDownload = async () => {
+    if (selectedProducts.length === 0) {
+      toast.error('Please select at least one product');
+      return;
+    }
+
+    setBulkDownloading(true);
+    try {
+      const response = await fetch(`${process.env.REACT_APP_API_URL}/retailer/products/bulk-qr-download`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('token')}`
+        },
+        body: JSON.stringify({ productIds: selectedProducts })
+      });
+
+      if (!response.ok) throw new Error('Failed to download QR codes');
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'QR_Codes_Bulk.zip';
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+      
+      toast.success(`Downloaded ${selectedProducts.length} QR codes`);
+      setSelectedProducts([]);
+    } catch (err) {
+      toast.error(err.message || 'Failed to download QR codes');
+    } finally {
+      setBulkDownloading(false);
+    }
+  };
+
+  const handleDownloadSingleQR = async (productId, productName) => {
+    try {
+      const response = await fetch(`${process.env.REACT_APP_API_URL}/retailer/products/${productId}/qr-code`, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('token')}`
+        }
+      });
+
+      if (!response.ok) throw new Error('Failed to download QR code');
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `QR_${productName.replace(/\s+/g, '_')}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+      
+      toast.success('QR code downloaded successfully');
+    } catch (err) {
+      toast.error(err.message || 'Failed to download QR code');
+    }
+  };
 
   if (loading) {
     return (
@@ -63,19 +144,39 @@ const ProductList = ({ onAddProduct }) => {
       {/* Header */}
       <div className="flex items-center justify-between">
         <h2 className="text-2xl font-bold text-gray-900">My Products</h2>
-        <button
-          onClick={onAddProduct}
-          className="btn btn-primary flex items-center"
-        >
-          <Plus className="h-5 w-5 mr-2" />
-          Add Product
-        </button>
+        <div className="flex gap-2">
+          {selectedProducts.length > 0 && (
+            <button
+              onClick={handleBulkDownload}
+              disabled={bulkDownloading}
+              className="btn btn-secondary flex items-center"
+            >
+              {bulkDownloading ? (
+                <>
+                  <LoadingSpinner size="sm" className="mr-2" />
+                  Downloading...
+                </>
+              ) : (
+                <>
+                  <Download className="h-5 w-5 mr-2" />
+                  Download {selectedProducts.length} QR{selectedProducts.length > 1 ? 's' : ''}
+                </>
+              )}
+            </button>
+          )}
+          <button
+            onClick={onAddProduct}
+            className="btn btn-primary flex items-center"
+          >
+            <Plus className="h-5 w-5 mr-2" />
+            Add Product
+          </button>
+        </div>
       </div>
 
       {/* Filters */}
       <div className="bg-white rounded-lg shadow-soft p-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Search */}
           <div className="relative">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
             <input
@@ -87,7 +188,6 @@ const ProductList = ({ onAddProduct }) => {
             />
           </div>
 
-          {/* Category Filter */}
           <select
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
@@ -99,6 +199,20 @@ const ProductList = ({ onAddProduct }) => {
             ))}
           </select>
         </div>
+
+        {products.length > 0 && (
+          <div className="mt-4 flex items-center">
+            <input
+              type="checkbox"
+              checked={selectedProducts.length === products.length && products.length > 0}
+              onChange={handleSelectAll}
+              className="mr-2"
+            />
+            <label className="text-sm text-gray-700">
+              Select All ({selectedProducts.length} of {products.length})
+            </label>
+          </div>
+        )}
       </div>
 
       <ErrorMessage message={error} />
@@ -121,6 +235,26 @@ const ProductList = ({ onAddProduct }) => {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {products.map((product) => (
             <div key={product._id} className="bg-white rounded-lg shadow-soft overflow-hidden hover:shadow-md transition-shadow">
+              {/* Selection Checkbox */}
+              <div className="p-3 bg-gray-50 border-b flex items-center justify-between">
+                <div className="flex items-center">
+                  <input
+                    type="checkbox"
+                    checked={selectedProducts.includes(product._id)}
+                    onChange={() => handleSelectProduct(product._id)}
+                    className="mr-2"
+                  />
+                  <span className="text-xs text-gray-600">Select for bulk download</span>
+                </div>
+                <span className={`text-xs px-2 py-1 rounded-full ${
+                  product.qrCode?.isEnabled 
+                    ? 'bg-green-100 text-green-700' 
+                    : 'bg-gray-100 text-gray-700'
+                }`}>
+                  QR: {product.qrCode?.isEnabled ? 'ON' : 'OFF'}
+                </span>
+              </div>
+
               {/* Product Image */}
               <div className="aspect-square bg-gray-100">
                 {product.productImages && product.productImages[0] ? (
@@ -160,17 +294,26 @@ const ProductList = ({ onAddProduct }) => {
                   </div>
                 </div>
 
-                {/* View Details Button */}
-                <button
-                  onClick={() => setSelectedProduct(product)}
-                  className="w-full mt-4 btn btn-secondary flex items-center justify-center"
-                >
-                  <Eye className="h-4 w-4 mr-2" />
-                  View Details
-                </button>
+                {/* Action Buttons */}
+                <div className="flex gap-2 mt-4">
+                  <button
+                    onClick={() => setSelectedProduct(product)}
+                    className="flex-1 btn btn-secondary flex items-center justify-center text-sm"
+                  >
+                    <Eye className="h-4 w-4 mr-1" />
+                    View
+                  </button>
+                  <button
+                    onClick={() => handleDownloadSingleQR(product._id, product.name)}
+                    className="btn btn-primary flex items-center justify-center text-sm px-3"
+                    title="Download QR Code"
+                  >
+                    <QrCode className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
             </div>
-          )          )}
+          ))}
         </div>
       )}
 

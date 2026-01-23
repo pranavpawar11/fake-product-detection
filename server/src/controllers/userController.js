@@ -152,63 +152,6 @@ exports.scanProduct = async (req, res) => {
 };
 
 // ========================================
-// @desc    Verify serial number only
-// @route   POST /api/user/verify-serial
-// @access  Private (User role)
-// ========================================
-exports.verifySerial = async (req, res) => {
-  try {
-    const { productId, serialNumber } = req.body;
-
-    if (!productId || !serialNumber) {
-      return res.status(400).json({
-        success: false,
-        message: 'Product ID and serial number are required'
-      });
-    }
-
-    // Find product
-    const product = await Product.findById(productId);
-    if (!product) {
-      return res.status(404).json({
-        success: false,
-        message: 'Product not found'
-      });
-    }
-
-    // Check serial number
-    const serialMatch = product.serialNumbers.find(
-      s => s.code === serialNumber && s.isActive
-    );
-
-    const isValid = !!serialMatch;
-
-    res.status(200).json({
-      success: true,
-      data: {
-        isValid,
-        message: isValid 
-          ? 'Serial number is valid. Product is genuine.' 
-          : 'Serial number not found or inactive. Product may be fake.',
-        product: {
-          id: product._id,
-          name: product.name,
-          brand: product.brand,
-          model: product.model
-        }
-      }
-    });
-  } catch (error) {
-    console.error('Verify serial error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Failed to verify serial number',
-      error: error.message
-    });
-  }
-};
-
-// ========================================
 // @desc    Get user's scan history
 // @route   GET /api/user/scan-history
 // @access  Private (User role)
@@ -237,7 +180,7 @@ exports.getScanHistory = async (req, res) => {
           product: scan.product,
           aiMatchScore: scan.aiMatchScore,
           authenticityResult: scan.authenticityResult,
-          scannedImage: `/${scan.scannedImage.path}`,
+          scannedImage: scan.scannedImage ? `/${scan.scannedImage.path}` : null,
           serialVerification: scan.serialVerification,
           scanType: scan.scanType,
           scannedAt: scan.createdAt
@@ -391,6 +334,184 @@ exports.getMyReports = async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Failed to fetch reports',
+      error: error.message
+    });
+  }
+};
+
+// ========================================
+// @desc    Verify product by serial number
+// @route   POST /api/user/verify-serial
+// @access  Public
+// ========================================
+exports.verifySerial = async (req, res) => {
+  try {
+    const { productId, serialNumber } = req.body;
+
+    if (!productId || !serialNumber) {
+      return res.status(400).json({
+        success: false,
+        message: 'Product ID and serial number are required'
+      });
+    }
+
+    // Find product
+    const product = await Product.findById(productId);
+
+    if (!product) {
+      return res.status(404).json({
+        success: false,
+        message: 'Product not found',
+        data: {
+          isValid: false,
+          message: 'Invalid Product ID'
+        }
+      });
+    }
+
+    // Check if serial number exists in the product
+    const serial = product.serialNumbers.find(
+      sn => sn.code.toLowerCase() === serialNumber.toLowerCase()
+    );
+
+    if (!serial) {
+      // Update product statistics only (don't create scan without required fields)
+      product.fakeScans += 1;
+      product.totalScans += 1;
+      await product.save();
+
+      return res.status(200).json({
+        success: true,
+        data: {
+          isValid: false,
+          message: 'Serial number not found. This product may be counterfeit.'
+        }
+      });
+    }
+
+    // Check if serial is active
+    if (!serial.isActive) {
+      return res.status(200).json({
+        success: true,
+        data: {
+          isValid: false,
+          message: 'This serial number has been deactivated. Please contact the manufacturer.'
+        }
+      });
+    }
+
+    // Update product statistics only (don't create scan without required fields)
+    product.genuineScans += 1;
+    product.totalScans += 1;
+    await product.save();
+
+    res.status(200).json({
+      success: true,
+      data: {
+        isValid: true,
+        message: 'Serial number verified successfully',
+        product: {
+          name: product.name,
+          brand: product.brand,
+          model: product.model,
+          category: product.category
+        }
+      }
+    });
+  } catch (error) {
+    console.error('Verify serial error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to verify serial number',
+      error: error.message
+    });
+  }
+};
+
+// ========================================
+// @desc    Verify product by QR code
+// @route   POST /api/user/verify-qr
+// @access  Public
+// ========================================
+exports.verifyQR = async (req, res) => {
+  try {
+    const { qrCode } = req.body;
+
+    if (!qrCode) {
+      return res.status(400).json({
+        success: false,
+        message: 'QR code is required'
+      });
+    }
+
+    // Find product by QR code
+    const product = await Product.findOne({ 'qrCode.code': qrCode });
+
+    if (!product) {
+      return res.status(200).json({
+        success: true,
+        data: {
+          isValid: false,
+          message: 'QR code not recognized. This product may be counterfeit.',
+          warning: 'Invalid QR Code'
+        }
+      });
+    }
+
+    // Check if QR is enabled
+    if (!product.qrCode.isEnabled) {
+      return res.status(200).json({
+        success: true,
+        data: {
+          isValid: false,
+          message: 'This QR code has been disabled by the manufacturer.',
+          warning: 'QR Code Disabled',
+          product: {
+            name: product.name,
+            brand: product.brand,
+            model: product.model,
+            category: product.category
+          }
+        }
+      });
+    }
+
+    // Check if product is active
+    if (!product.isActive) {
+      return res.status(200).json({
+        success: true,
+        data: {
+          isValid: false,
+          message: 'This product has been deactivated. Please contact the manufacturer.',
+          warning: 'Product Inactive'
+        }
+      });
+    }
+
+    // Update product statistics only (don't create scan without required fields)
+    product.genuineScans += 1;
+    product.totalScans += 1;
+    await product.save();
+
+    res.status(200).json({
+      success: true,
+      data: {
+        isValid: true,
+        message: 'Product verified successfully',
+        product: {
+          name: product.name,
+          brand: product.brand,
+          model: product.model,
+          category: product.category,
+          description: product.description
+        }
+      }
+    });
+  } catch (error) {
+    console.error('Verify QR error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to verify QR code',
       error: error.message
     });
   }

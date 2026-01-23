@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Plus, Trash2, Save, Upload } from 'lucide-react';
+import { X, Plus, Trash2, Save, Download, Power, PowerOff, QrCode } from 'lucide-react';
 import retailerService from '../../services/retailerService';
 import LoadingSpinner from '../common/LoadingSpinner';
 import ErrorMessage from '../common/ErrorMessage';
@@ -24,6 +24,7 @@ const ProductDetails = ({ product, onClose, onUpdate }) => {
   // Serial numbers
   const [serialNumbers, setSerialNumbers] = useState([{ code: '', type: 'serial' }]);
   const [addingSerials, setAddingSerials] = useState(false);
+  const [qrEnabled, setQrEnabled] = useState(product.qrCode?.isEnabled ?? true);
 
   const API_BASE_URL = process.env.REACT_APP_API_URL.replace('/api', '');
 
@@ -72,6 +73,46 @@ const ProductDetails = ({ product, onClose, onUpdate }) => {
     }
   };
 
+  const handleToggleQR = async () => {
+    try {
+      const response = await retailerService.toggleQRStatus(product._id);
+      if (response.success) {
+        setQrEnabled(response.data.isEnabled);
+        toast.success(`QR code ${response.data.isEnabled ? 'enabled' : 'disabled'}`);
+        if (onUpdate) onUpdate();
+      }
+    } catch (err) {
+      toast.error(err.message || 'Failed to toggle QR status');
+    }
+  };
+
+  const handleDownloadQR = async () => {
+    try {
+      const response = await fetch(`${process.env.REACT_APP_API_URL}/retailer/products/${product._id}/qr-code`, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('token')}`
+        }
+      });
+
+      if (!response.ok) throw new Error('Failed to download QR code');
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `QR_${product.name.replace(/\s+/g, '_')}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+      
+      toast.success('QR code downloaded successfully');
+    } catch (err) {
+      toast.error(err.message || 'Failed to download QR code');
+    }
+  };
+
   const addSerialField = () => {
     setSerialNumbers([...serialNumbers, { code: '', type: 'serial' }]);
   };
@@ -101,10 +142,10 @@ const ProductDetails = ({ product, onClose, onUpdate }) => {
         </div>
 
         {/* Tabs */}
-        <div className="flex border-b border-gray-200 px-4 lg:px-6">
+        <div className="flex border-b border-gray-200 px-4 lg:px-6 overflow-x-auto">
           <button
             onClick={() => setActiveTab('details')}
-            className={`px-4 py-3 font-medium border-b-2 transition-colors ${
+            className={`px-4 py-3 font-medium border-b-2 transition-colors whitespace-nowrap ${
               activeTab === 'details'
                 ? 'border-primary-600 text-primary-600'
                 : 'border-transparent text-gray-600 hover:text-gray-900'
@@ -113,8 +154,18 @@ const ProductDetails = ({ product, onClose, onUpdate }) => {
             Details
           </button>
           <button
+            onClick={() => setActiveTab('qr')}
+            className={`px-4 py-3 font-medium border-b-2 transition-colors whitespace-nowrap ${
+              activeTab === 'qr'
+                ? 'border-primary-600 text-primary-600'
+                : 'border-transparent text-gray-600 hover:text-gray-900'
+            }`}
+          >
+            QR Code
+          </button>
+          <button
             onClick={() => setActiveTab('images')}
-            className={`px-4 py-3 font-medium border-b-2 transition-colors ${
+            className={`px-4 py-3 font-medium border-b-2 transition-colors whitespace-nowrap ${
               activeTab === 'images'
                 ? 'border-primary-600 text-primary-600'
                 : 'border-transparent text-gray-600 hover:text-gray-900'
@@ -124,7 +175,7 @@ const ProductDetails = ({ product, onClose, onUpdate }) => {
           </button>
           <button
             onClick={() => setActiveTab('serials')}
-            className={`px-4 py-3 font-medium border-b-2 transition-colors ${
+            className={`px-4 py-3 font-medium border-b-2 transition-colors whitespace-nowrap ${
               activeTab === 'serials'
                 ? 'border-primary-600 text-primary-600'
                 : 'border-transparent text-gray-600 hover:text-gray-900'
@@ -134,7 +185,7 @@ const ProductDetails = ({ product, onClose, onUpdate }) => {
           </button>
           <button
             onClick={() => setActiveTab('stats')}
-            className={`px-4 py-3 font-medium border-b-2 transition-colors ${
+            className={`px-4 py-3 font-medium border-b-2 transition-colors whitespace-nowrap ${
               activeTab === 'stats'
                 ? 'border-primary-600 text-primary-600'
                 : 'border-transparent text-gray-600 hover:text-gray-900'
@@ -263,6 +314,79 @@ const ProductDetails = ({ product, onClose, onUpdate }) => {
                   </button>
                 </>
               )}
+            </div>
+          )}
+
+          {/* QR Code Tab */}
+          {activeTab === 'qr' && (
+            <div className="space-y-6">
+              <div className="bg-gradient-to-br from-blue-50 to-indigo-50 p-6 rounded-lg border border-blue-200">
+                <div className="flex items-start justify-between mb-4">
+                  <div className="flex items-center space-x-3">
+                    <div className="bg-blue-500 p-3 rounded-lg">
+                      <QrCode className="h-6 w-6 text-white" />
+                    </div>
+                    <div>
+                      <h3 className="font-semibold text-gray-900 text-lg">Product QR Code</h3>
+                      <p className="text-sm text-gray-600">Unique identifier for this product</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={handleToggleQR}
+                    className={`flex items-center space-x-2 px-4 py-2 rounded-lg font-medium transition-colors ${
+                      qrEnabled 
+                        ? 'bg-green-500 hover:bg-green-600 text-white' 
+                        : 'bg-gray-300 hover:bg-gray-400 text-gray-700'
+                    }`}
+                  >
+                    {qrEnabled ? <Power className="h-4 w-4" /> : <PowerOff className="h-4 w-4" />}
+                    <span>{qrEnabled ? 'Enabled' : 'Disabled'}</span>
+                  </button>
+                </div>
+
+                <div className="bg-white p-4 rounded-lg mb-4">
+                  <p className="text-sm text-gray-600 mb-1">QR Code ID</p>
+                  <p className="font-mono font-medium text-gray-900">{product.qrCode?.code || `QR-${product._id}`}</p>
+                </div>
+
+                {!qrEnabled && (
+                  <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-4">
+                    <p className="text-sm text-yellow-800">
+                      ⚠️ QR code is currently disabled. Users scanning this QR will see a warning message.
+                    </p>
+                  </div>
+                )}
+
+                <button
+                  onClick={handleDownloadQR}
+                  className="btn btn-primary w-full flex items-center justify-center"
+                >
+                  <Download className="h-5 w-5 mr-2" />
+                  Download QR Code (PDF)
+                </button>
+              </div>
+
+              <div className="bg-gray-50 p-4 rounded-lg border border-gray-200">
+                <h4 className="font-semibold text-gray-900 mb-2">How it works</h4>
+                <ul className="text-sm text-gray-600 space-y-2">
+                  <li className="flex items-start">
+                    <span className="text-blue-600 mr-2">•</span>
+                    <span>Each product has a unique QR code generated automatically</span>
+                  </li>
+                  <li className="flex items-start">
+                    <span className="text-blue-600 mr-2">•</span>
+                    <span>Users can scan the QR code to instantly verify product authenticity</span>
+                  </li>
+                  <li className="flex items-start">
+                    <span className="text-blue-600 mr-2">•</span>
+                    <span>You can enable/disable the QR code anytime to control verification</span>
+                  </li>
+                  <li className="flex items-start">
+                    <span className="text-blue-600 mr-2">•</span>
+                    <span>Download and print the QR code to attach to your products</span>
+                  </li>
+                </ul>
+              </div>
             </div>
           )}
 

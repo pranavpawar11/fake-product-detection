@@ -9,6 +9,8 @@
     "@testing-library/user-event": "^13.5.0",
     "axios": "^1.13.2",
     "lucide-react": "^0.562.0",
+    "pdfjs-dist": "^5.4.530",
+    "qr-scanner": "^1.4.2",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
     "react-hook-form": "^7.69.0",

@@ -31,6 +31,18 @@ const userService = {
     }
   },
 
+  // Verify product by QR code
+  verifyQR: async (qrCode) => {
+    try {
+      const response = await api.post('/user/verify-qr', {
+        qrCode
+      });
+      return response;
+    } catch (error) {
+      throw error;
+    }
+  },
+
   // Get scan history
   getScanHistory: async (params = {}) => {
     try {
@@ -73,8 +85,6 @@ const userService = {
   // Get all products (for selection)
   getAllProducts: async () => {
     try {
-      // We'll need to add a public endpoint or use retailer endpoint
-      // For now, we'll make a simple call
       const response = await api.get('/user/products');
       return response;
     } catch (error) {
