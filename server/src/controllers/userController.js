@@ -12,15 +12,27 @@ const path = require('path');
 exports.scanProduct = async (req, res) => {
   try {
     const { productId, serialNumber, location } = req.body;
-
-    // Validate product ID
+ 
+    // Validate product ID presence
     if (!productId) {
       return res.status(400).json({
         success: false,
         message: 'Product ID is required'
       });
     }
-
+ 
+    // Trim whitespace/newlines — mobile keyboards sometimes add invisible characters
+    const trimmedProductId = productId.trim();
+ 
+    // Validate it's a proper 24-char hex MongoDB ObjectId BEFORE querying
+    // This prevents the CastError 500 when mobile sends a corrupted/truncated ID
+    if (!mongoose.isValidObjectId(trimmedProductId)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid Product ID format (got ${trimmedProductId.length} chars, need 24). Please check the ID and try again.`
+      });
+    }
+ 
     // Check if scan image is uploaded
     if (!req.file) {
       return res.status(400).json({
@@ -28,16 +40,16 @@ exports.scanProduct = async (req, res) => {
         message: 'Please upload a product image for scanning'
       });
     }
-
+ 
     // Find product
-    const product = await Product.findById(productId);
+    const product = await Product.findById(trimmedProductId);
     if (!product) {
       return res.status(404).json({
         success: false,
         message: 'Product not found'
       });
     }
-
+ 
     // Check if product has reference images
     if (!product.productImages || product.productImages.length === 0) {
       return res.status(400).json({
@@ -45,11 +57,11 @@ exports.scanProduct = async (req, res) => {
         message: 'Product does not have reference images for comparison'
       });
     }
-
+ 
     // Get the first reference image path
     const originalImagePath = product.productImages[0].path;
     const scannedImagePath = `uploads/scans/${req.file.filename}`;
-
+ 
     // Call AI service to compare images (pass all product images for better accuracy)
     const allProductImagePaths = product.productImages.map(img => img.path);
     let aiResult;
@@ -61,7 +73,7 @@ exports.scanProduct = async (req, res) => {
         message: aiError.message
       });
     }
-
+ 
     // Serial number verification (if provided)
     let serialVerification = null;
     if (serialNumber) {
@@ -74,7 +86,7 @@ exports.scanProduct = async (req, res) => {
         verifiedAt: new Date()
       };
     }
-
+ 
     // Parse location if provided
     let locationData = null;
     if (location) {
@@ -91,11 +103,11 @@ exports.scanProduct = async (req, res) => {
         console.error('Location parsing error:', error);
       }
     }
-
+ 
     // Create scan record
     const scan = await Scan.create({
       user: req.user.id,
-      product: productId,
+      product: trimmedProductId,
       scannedImage: {
         filename: req.file.filename,
         path: scannedImagePath,
@@ -111,7 +123,7 @@ exports.scanProduct = async (req, res) => {
         ip: req.ip || req.connection.remoteAddress
       }
     });
-
+ 
     // Update product statistics
     product.totalScans += 1;
     if (aiResult.authenticity === 'Genuine') {
@@ -122,10 +134,10 @@ exports.scanProduct = async (req, res) => {
       product.fakeScans += 1;
     }
     await product.save();
-
+ 
     // Populate scan with product details
     await scan.populate('product', 'name brand model category');
-
+ 
     res.status(200).json({
       success: true,
       message: 'Product scanned successfully',
@@ -150,6 +162,8 @@ exports.scanProduct = async (req, res) => {
     });
   }
 };
+ 
+ 
 
 // ========================================
 // @desc    Get user's scan history

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { 
   Camera, 
   Upload, 
@@ -10,7 +10,8 @@ import {
   Scan,
   Sparkles,
   ShieldCheck,
-  Info
+  Info,
+  Image
 } from 'lucide-react';
 import userService from '../../services/userService';
 import LoadingSpinner from '../common/LoadingSpinner';
@@ -28,32 +29,84 @@ const ScanProduct = () => {
   const [imagePreview, setImagePreview] = useState(null);
   const [scanResult, setScanResult] = useState(null);
 
-  const handleImageChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      if (!['image/jpeg', 'image/jpg', 'image/png'].includes(file.type)) {
-        toast.error('Please upload a JPEG or PNG image');
-        return;
-      }
+  // Only gallery needs a persistent ref; camera uses a dynamic input to avoid iOS reload bug
+  const galleryInputRef = useRef(null);
 
-      if (file.size > 5 * 1024 * 1024) {
-        toast.error('Image size must be less than 5MB');
-        return;
-      }
+  const processFile = (file) => {
+    if (!file) return;
 
-      setScanImage(file);
-      setImagePreview(URL.createObjectURL(file));
-      setError('');
+    if (!['image/jpeg', 'image/jpg', 'image/png'].includes(file.type)) {
+      toast.error('Please upload a JPEG or PNG image');
+      return;
     }
+
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('Image size must be less than 5MB');
+      return;
+    }
+
+    setScanImage(file);
+    setImagePreview(URL.createObjectURL(file));
+    setError('');
   };
 
-  const removeImage = () => {
+  const handleImageChange = (e) => {
+    const file = e.target.files[0];
+    processFile(file);
+    // Reset so same file can be re-selected
+    e.target.value = '';
+  };
+
+  // Dynamically create a temporary input with capture="environment" and immediately
+  // remove it after use. This prevents iOS Safari from treating it as a navigation
+  // and reloading the page — the root cause of the camera-then-reload bug.
+  const handleCameraClick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/jpeg,image/jpg,image/png';
+    input.setAttribute('capture', 'environment');
+
+    input.onchange = (event) => {
+      const file = event.target.files[0];
+      processFile(file);
+      // Clean up the temporary element from the DOM
+      if (input.parentNode) {
+        input.parentNode.removeChild(input);
+      }
+    };
+
+    // Must be in the DOM for iOS Safari to work, but hidden
+    input.style.position = 'fixed';
+    input.style.top = '-9999px';
+    input.style.left = '-9999px';
+    input.style.opacity = '0';
+    document.body.appendChild(input);
+    input.click();
+  };
+
+  const handleGalleryClick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    galleryInputRef.current?.click();
+  };
+
+  const removeImage = (e) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
     setScanImage(null);
     setImagePreview(null);
   };
 
   const handleSubmit = async (e) => {
-    e.preventDefault();
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
     setError('');
 
     if (!productId) {
@@ -155,6 +208,7 @@ const ScanProduct = () => {
           </div>
         </div>
 
+        {/* Use div instead of form to prevent any accidental form submissions */}
         <div className="bg-white rounded-2xl shadow-xl overflow-hidden">
           <div className="p-6 space-y-6">
             <ErrorMessage message={error} />
@@ -173,10 +227,15 @@ const ScanProduct = () => {
                   type="text"
                   required
                   value={productId}
-                  onChange={(e) => setProductId(e.target.value)}
+                  onChange={(e) => setProductId(e.target.value.trim())}
                   className="w-full pl-12 pr-4 py-3.5 border-2 border-gray-200 rounded-xl focus:border-blue-500 focus:ring-4 focus:ring-blue-100 transition-all outline-none"
                   placeholder="Enter Product ID (e.g., 65abc123...)"
                   disabled={loading}
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  spellCheck="false"
+                  inputMode="text"
                 />
               </div>
               <div className="mt-2 flex items-start space-x-2 text-sm text-gray-600 bg-blue-50 p-3 rounded-lg">
@@ -215,26 +274,51 @@ const ScanProduct = () => {
                 Upload a clear image of the product you want to verify
               </p>
 
+              {/* Gallery input — camera uses a dynamically created input to avoid iOS Safari reload bug */}
+              <input
+                ref={galleryInputRef}
+                type="file"
+                accept="image/jpeg,image/jpg,image/png"
+                onChange={handleImageChange}
+                className="hidden"
+                disabled={loading}
+              />
+
               {!imagePreview ? (
-                <label className="flex flex-col items-center justify-center w-full h-64 border-3 border-dashed border-gray-300 rounded-2xl cursor-pointer hover:border-blue-500 hover:bg-blue-50 transition-all group">
-                  <div className="flex flex-col items-center justify-center pt-5 pb-6">
-                    <div className="bg-blue-50 group-hover:bg-blue-100 p-4 rounded-xl mb-4 transition-colors">
+                <div className="w-full border-2 border-dashed border-gray-300 rounded-2xl overflow-hidden">
+                  {/* Drop zone hint */}
+                  <div className="flex flex-col items-center justify-center py-8 px-4 bg-gray-50">
+                    <div className="bg-blue-50 p-4 rounded-xl mb-4">
                       <Upload className="h-10 w-10 text-blue-500" />
                     </div>
-                    <p className="mb-2 text-base font-medium text-gray-700 text-center px-4">
-                      <span className="text-blue-600">Click to upload</span> or take a photo
+                    <p className="text-base font-medium text-gray-700 text-center mb-1">
+                      Choose how to add your product image
                     </p>
-                    <p className="text-xs text-gray-500">PNG, JPG (MAX. 5MB)</p>
+                    <p className="text-xs text-gray-500 mb-5">PNG, JPG (MAX. 5MB)</p>
+
+                    {/* Two explicit buttons — avoids the label/input capture bug on mobile */}
+                    <div className="flex flex-col sm:flex-row gap-3 w-full max-w-xs">
+                      <button
+                        type="button"
+                        onClick={handleCameraClick}
+                        disabled={loading}
+                        className="flex-1 flex items-center justify-center space-x-2 px-4 py-3 bg-blue-500 hover:bg-blue-600 text-white font-medium rounded-xl transition-all disabled:opacity-50"
+                      >
+                        <Camera className="h-5 w-5" />
+                        <span>Take Photo</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleGalleryClick}
+                        disabled={loading}
+                        className="flex-1 flex items-center justify-center space-x-2 px-4 py-3 bg-purple-500 hover:bg-purple-600 text-white font-medium rounded-xl transition-all disabled:opacity-50"
+                      >
+                        <Image className="h-5 w-5" />
+                        <span>Gallery</span>
+                      </button>
+                    </div>
                   </div>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/jpg,image/png"
-                    capture="environment"
-                    onChange={handleImageChange}
-                    className="hidden"
-                    disabled={loading}
-                  />
-                </label>
+                </div>
               ) : (
                 <div className="relative group">
                   <img
@@ -250,7 +334,38 @@ const ScanProduct = () => {
                   >
                     <X className="h-5 w-5" />
                   </button>
-                  <div className="absolute inset-0 bg-black/0 group-hover:bg-black/5 rounded-2xl transition-all"></div>
+                  {/* Always-visible remove button on mobile (hover doesn't work on touch) */}
+                  <button
+                    type="button"
+                    onClick={removeImage}
+                    className="absolute top-3 right-3 bg-red-500 text-white p-2.5 rounded-xl hover:bg-red-600 transition-all shadow-lg sm:hidden"
+                    disabled={loading}
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                  <div className="absolute inset-0 bg-black/0 group-hover:bg-black/5 rounded-2xl transition-all pointer-events-none"></div>
+
+                  {/* Re-select options below the image */}
+                  <div className="flex gap-2 mt-3">
+                    <button
+                      type="button"
+                      onClick={handleCameraClick}
+                      disabled={loading}
+                      className="flex-1 flex items-center justify-center space-x-1.5 px-3 py-2 border-2 border-blue-300 text-blue-600 text-sm font-medium rounded-xl hover:bg-blue-50 transition-all disabled:opacity-50"
+                    >
+                      <Camera className="h-4 w-4" />
+                      <span>Retake</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleGalleryClick}
+                      disabled={loading}
+                      className="flex-1 flex items-center justify-center space-x-1.5 px-3 py-2 border-2 border-purple-300 text-purple-600 text-sm font-medium rounded-xl hover:bg-purple-50 transition-all disabled:opacity-50"
+                    >
+                      <Image className="h-4 w-4" />
+                      <span>Choose Different</span>
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -260,7 +375,8 @@ const ScanProduct = () => {
           <div className="bg-gray-50 px-6 py-4 flex flex-col sm:flex-row items-center justify-between space-y-3 sm:space-y-0 sm:space-x-4">
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
+                e.preventDefault();
                 setProductId('');
                 setSerialNumber('');
                 removeImage();
@@ -305,7 +421,7 @@ const ScanProduct = () => {
             </li>
             <li className="flex items-start">
               <span className="bg-purple-200 text-purple-900 font-bold rounded-full w-6 h-6 flex items-center justify-center mr-3 flex-shrink-0 text-xs">2</span>
-              <span>Upload or take a clear photo of the product</span>
+              <span>Take a photo or upload from your gallery</span>
             </li>
             <li className="flex items-start">
               <span className="bg-purple-200 text-purple-900 font-bold rounded-full w-6 h-6 flex items-center justify-center mr-3 flex-shrink-0 text-xs">3</span>
@@ -446,6 +562,7 @@ const ScanProduct = () => {
         {/* Actions */}
         <div className="bg-gray-50 px-6 py-4 flex flex-col sm:flex-row items-center justify-between space-y-3 sm:space-y-0 sm:space-x-4">
           <button
+            type="button"
             onClick={handleScanAnother}
             className="w-full sm:w-auto px-6 py-3 bg-gradient-to-r from-blue-500 to-purple-600 text-white font-semibold rounded-xl hover:shadow-lg transition-all"
           >
@@ -453,6 +570,7 @@ const ScanProduct = () => {
           </button>
           {scanResult?.authenticityResult !== 'Genuine' && (
             <button
+              type="button"
               className="w-full sm:w-auto px-6 py-3 bg-red-500 text-white font-semibold rounded-xl hover:bg-red-600 hover:shadow-lg transition-all"
               onClick={() => {
                 toast('Report feature coming soon!');
